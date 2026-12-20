@@ -237,8 +237,6 @@ def _biquad_lp(fc, fs):
 
 def _lfilter(b, a, x):
     y = np.zeros_like(x)
-    x1 = x2 = y1 = y2 = 0.0
-    # init to first sample to avoid startup transient
     x1 = x2 = x[0]
     y1 = y2 = x[0]
     for i, xi in enumerate(x):
@@ -281,10 +279,16 @@ def butter_smooth_action(arm, fc_rot=6.0, fc_loc=4.0, fs=30.0, bones=None, skip=
             c.keyframe_points.foreach_get('co', a)
             co.append(a.reshape(-1, 2))
         X = np.stack([c[:, 1] for c in co], 1)
+        if prop == 'rotation_quaternion':
+            flip = np.cumprod(np.r_[1.0, np.where(np.einsum('ij,ij->i', X[1:], X[:-1]) < 0, -1.0, 1.0)])
+            X = X * flip[:, None]
+        elif prop == 'rotation_euler':
+            X = np.unwrap(X, axis=0)
         cut = fc_loc if prop == 'location' else fc_rot
         Y = np.stack([filtfilt(X[:, i], cut, fs) for i in range(X.shape[1])], 1)
         if prop == 'rotation_quaternion':
-            Y /= np.linalg.norm(Y, axis=1, keepdims=True)
+            norm = np.linalg.norm(Y, axis=1, keepdims=True)
+            Y = np.where(norm > 1e-8, Y / np.maximum(norm, 1e-8), X)
         for i, c in enumerate(fcs):
             a = co[i].copy()
             a[:, 1] = Y[:, i]
